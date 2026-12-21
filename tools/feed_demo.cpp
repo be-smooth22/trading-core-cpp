@@ -8,7 +8,10 @@
 //   book    : pops from the ring, builds the order book
 // At the end the receiver-side book digest must equal the sender's reference
 // book digest even though packets were lost.
-//   feed_demo [--msgs 2000000] [--drop-permille 5] [--seed 3] [--big-gap-every 50]
+//   feed_demo [--msgs 2000000] [--rate 1000000] [--drop-permille 5] [--seed 3] [--big-gap-every 50]
+// --rate paces the sender (msgs/s) the way a real market does; unpaced, the
+// sender overruns the loopback socket buffer and everything degenerates into
+// snapshot recovery (still correct, but not the path we want to show).
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -83,10 +86,11 @@ struct Services {
 }  // namespace
 
 int main(int argc, char** argv) {
-  uint64_t msgs = 2'000'000, seed = 3; uint32_t drop_permille = 5, big_gap_every = 50;
+  uint64_t msgs = 2'000'000, seed = 3, rate = 1'000'000; uint32_t drop_permille = 5, big_gap_every = 50;
   for (int i = 1; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--msgs") && i + 1 < argc) msgs = std::strtoull(argv[++i], nullptr, 10);
     else if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) seed = std::strtoull(argv[++i], nullptr, 10);
+    else if (!std::strcmp(argv[i], "--rate") && i + 1 < argc) rate = std::strtoull(argv[++i], nullptr, 10);
     else if (!std::strcmp(argv[i], "--drop-permille") && i + 1 < argc) drop_permille = uint32_t(std::atoi(argv[++i]));
     else if (!std::strcmp(argv[i], "--big-gap-every") && i + 1 < argc) big_gap_every = uint32_t(std::atoi(argv[++i]));
   }
@@ -191,6 +195,7 @@ int main(int argc, char** argv) {
   };
   const uint64_t t0 = tc::wall_ns();
   while (seq <= msgs) {
+    if (rate) { const uint64_t due = t0 + seq * 1'000'000'000ULL / rate; while (tc::wall_ns() < due) {} }   // pace like a real feed
     size_t len; const uint64_t first = seq; frame(first, &len); ++packets;
     const bool drop = (drop_rng() % 1000) < drop_permille;
     if (drop) {
@@ -209,8 +214,8 @@ int main(int argc, char** argv) {
 
   const uint64_t ref_digest = live.book.digest();
   const bool good = rx_digest == ref_digest && rx_next.load() == msgs + 1;
-  std::printf("backend=%s msgs=%llu packets=%llu dropped_packets=%llu (%u permille, burst every %u drops) secs=%.2f (%.2f M msgs/s end-to-end incl. recovery)\n",
-              backend.c_str(), (unsigned long long)msgs, (unsigned long long)packets, (unsigned long long)dropped, drop_permille, big_gap_every, secs, double(msgs) / secs / 1e6);
+  std::printf("backend=%s msgs=%llu rate=%llu/s packets=%llu dropped_packets=%llu (%u permille, burst every %u drops) secs=%.2f (%.2f M msgs/s end-to-end incl. recovery)\n",
+              backend.c_str(), (unsigned long long)msgs, (unsigned long long)rate, (unsigned long long)packets, (unsigned long long)dropped, drop_permille, big_gap_every, secs, double(msgs) / secs / 1e6);
   std::printf("tracker: applied=%llu dups=%llu gaps=%llu retransmit_req=%llu snapshot_req=%llu snapshots_applied=%llu dropped_by_snapshot=%llu buffered_peak=%llu next_seq=%llu\n",
               (unsigned long long)stats.applied, (unsigned long long)stats.duplicates, (unsigned long long)stats.gaps, (unsigned long long)stats.retransmit_requests,
               (unsigned long long)stats.snapshot_requests, (unsigned long long)stats.snapshots_applied, (unsigned long long)stats.dropped_by_snapshot,

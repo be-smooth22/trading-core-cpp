@@ -1,0 +1,1 @@
+{"iters":2000000,"stream_items":20000000,"runs":5,"unpadded":{"mops":154.86,"rtt_p50_ns":208,"rtt_p99_ns":291,"rtt_p999_ns":500},"padded":{"mops":508.62,"rtt_p50_ns":166,"rtt_p99_ns":208,"rtt_p999_ns":333},"gain":{"throughput":3.284,"p50":1.253,"p99":1.399,"p999":1.502}}
